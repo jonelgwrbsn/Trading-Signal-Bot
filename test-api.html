@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API Integration Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .test-result { margin: 10px 0; padding: 10px; border-radius: 5px; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+        .info { background-color: #d1ecf1; color: #0c5460; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 5px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>🚀 API Integration Test</h1>
+    <div id="results"></div>
+
+    <script type="module">
+        // Simplified data service for testing
+        class TestDataService {
+            static BINANCE_API_URL = 'https://api.binance.com/api/v3';
+
+            static async fetchCandles(symbol, timeframe, limit = 5) {
+                const isCrypto = symbol.includes('USDT');
+                
+                if (isCrypto) {
+                    return this.fetchBinanceCandles(symbol, timeframe, limit);
+                } else {
+                    return this.fetchMockCandles(symbol, timeframe, limit);
+                }
+            }
+
+            static async fetchBinanceCandles(symbol, timeframe, limit) {
+                try {
+                    const binanceTimeframe = timeframe.toLowerCase();
+                    const binanceSymbol = symbol.replace('/', '');
+                    const url = `${this.BINANCE_API_URL}/klines?symbol=${binanceSymbol}&interval=${binanceTimeframe}&limit=${limit}`;
+                    
+                    const response = await fetch(url);
+                    if (!response.ok) {
+                        throw new Error(`Binance API error: ${response.statusText}`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    return data.map(item => ({
+                        timestamp: item[0],
+                        open: parseFloat(item[1]),
+                        high: parseFloat(item[2]),
+                        low: parseFloat(item[3]),
+                        close: parseFloat(item[4]),
+                        volume: parseFloat(item[5])
+                    }));
+                } catch (error) {
+                    console.error(`Error fetching Binance candles for ${symbol}:`, error);
+                    throw error;
+                }
+            }
+
+            static async fetchMockCandles(symbol, timeframe, limit) {
+                const candles = [];
+                const now = Date.now();
+                const interval = timeframe === '1H' ? 60 * 60 * 1000 : 15 * 60 * 1000;
+                const basePrice = symbol.includes('EUR') ? 1.0925 : 1.2745;
+                
+                for (let i = limit - 1; i >= 0; i--) {
+                    const timestamp = now - (i * interval);
+                    const volatility = basePrice * 0.001;
+                    const open = basePrice + (Math.random() - 0.5) * volatility;
+                    const close = open + (Math.random() - 0.5) * volatility;
+                    const high = Math.max(open, close) + Math.random() * volatility * 0.5;
+                    const low = Math.min(open, close) - Math.random() * volatility * 0.5;
+                    
+                    candles.push({
+                        timestamp,
+                        open,
+                        high,
+                        low,
+                        close,
+                        volume: 100000 * Math.random()
+                    });
+                }
+                
+                return candles;
+            }
+
+            static async getCurrentPrice(symbol) {
+                const isCrypto = symbol.includes('USDT');
+                
+                if (isCrypto) {
+                    try {
+                        const binanceSymbol = symbol.replace('/', '');
+                        const url = `${this.BINANCE_API_URL}/ticker/price?symbol=${binanceSymbol}`;
+                        
+                        const response = await fetch(url);
+                        if (!response.ok) {
+                            throw new Error(`Binance API error: ${response.statusText}`);
+                        }
+                        
+                        const data = await response.json();
+                        return parseFloat(data.price);
+                    } catch (error) {
+                        throw error;
+                    }
+                } else {
+                    const candles = await this.fetchMockCandles(symbol, '1M', 1);
+                    return candles[candles.length - 1].close;
+                }
+            }
+        }
+
+        // Test runner
+        async function runTests() {
+            const results = document.getElementById('results');
+            
+            function addResult(title, success, details) {
+                const div = document.createElement('div');
+                div.className = `test-result ${success ? 'success' : 'error'}`;
+                div.innerHTML = `
+                    <strong>${success ? '✅' : '❌'} ${title}</strong>
+                    ${details ? `<pre>${JSON.stringify(details, null, 2)}</pre>` : ''}
+                `;
+                results.appendChild(div);
+            }
+
+            function addInfo(message) {
+                const div = document.createElement('div');
+                div.className = 'test-result info';
+                div.innerHTML = `<strong>ℹ️ ${message}</strong>`;
+                results.appendChild(div);
+            }
+
+            addInfo('Starting API Integration Tests...');
+
+            // Test 1: BTC/USDT candles (real API)
+            try {
+                const candles = await TestDataService.fetchCandles('BTC/USDT', '1H', 5);
+                addResult('BTC/USDT Candles (Real API)', true, {
+                    count: candles.length,
+                    latest: `$${candles[candles.length - 1].close.toFixed(2)}`
+                });
+            } catch (error) {
+                addResult('BTC/USDT Candles (Real API)', false, { error: error.message });
+            }
+
+            // Test 2: EUR/USD candles (mock data)
+            try {
+                const candles = await TestDataService.fetchCandles('EUR/USD', '1H', 5);
+                addResult('EUR/USD Candles (Mock Data)', true, {
+                    count: candles.length,
+                    latest: candles[candles.length - 1].close.toFixed(5)
+                });
+            } catch (error) {
+                addResult('EUR/USD Candles (Mock Data)', false, { error: error.message });
+            }
+
+            // Test 3: Current price
+            try {
+                const price = await TestDataService.getCurrentPrice('BTC/USDT');
+                addResult('BTC/USDT Current Price', true, { 
+                    price: `$${price.toFixed(2)}`,
+                    source: 'Binance API'
+                });
+            } catch (error) {
+                addResult('BTC/USDT Current Price', false, { error: error.message });
+            }
+
+            addInfo('🎉 API Integration Test Complete!');
+        }
+
+        runTests();
+    </script>
+</body>
+</html>
